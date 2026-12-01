@@ -1,6 +1,6 @@
 {
   "name": "wire",
-  "version": "4.6.10",
+  "version": "4.6.11",
   "description": "The Wire Framework for Grok Bot (experimental): one wire skill over the Wire command catalogue, the dbt, LookML and Cube authoring skills, lane agents, and lane-rule hooks.",
   "author": {
     "name": "Rittman Analytics",
