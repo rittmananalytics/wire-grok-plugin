@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "atlassian": {
+      "url": "https://mcp.atlassian.com/v2/mcp"
+    },
+    "context7": {
+      "url": "https://mcp.context7.com/mcp"
+    },
+    "coupler-io": {
+      "url": "https://mcp.coupler.io/mcp/"
+    },
+    "airbyte": {
+      "url": "https://mcp.airbyte.ai/mcp"
+    },
+    "amplitude": {
+      "url": "https://mcp.amplitude.com/mcp"
+    }
+  }
+}

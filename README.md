@@ -1,0 +1,80 @@
+# Wire for Grok Bot (experimental, version 4.6.10)
+
+This is the Grok Bot target of the Wire Framework, built by
+`wire/scripts/build-packages.sh` from the same specifications as the Claude
+Code plugin. It is experimental. The Claude Code plugin remains the reference
+runtime.
+
+Grok Bot installs the same plugins as Grok Build (a `.cursor-plugin/plugin.json`
+manifest, skills, agents, rules, command hooks and MCP servers). The Claude
+Code package is not that format: its manifest is `.claude-plugin/plugin.json`,
+its hooks are TypeScript function hooks, and it ships one command file per
+Wire command. This package is the one Grok Bot loads.
+
+## What is in the package
+
+| Path | What it is |
+|---|---|
+| `.cursor-plugin/plugin.json` | Plugin manifest |
+| `skills/wire/` | The `/wire` dispatcher skill and `references/commands.json` (name, spec path, description, arguments) |
+| `skills/dbt-development/`, `skills/lookml-content-authoring/`, `skills/cube/` | The authoring skills, unchanged from the Claude plugin |
+| `agents/*.md` | The lane agents, generated from `wire/agents/<lane>/AGENT.md` |
+| `rules/plain-language.mdc` | Response style, applied on every turn |
+| `hooks/hooks.json`, `scripts/grok_hooks.py` | Lane rules and convention lint, as command hooks |
+| `mcp.json` | Atlassian, Context7, Coupler.io, Airbyte and Amplitude. The Claude manifest's Fathom URL is a placeholder, so it is not registered here |
+| `specs/`, `TEMPLATES/`, `scripts/`, `conventions/`, `release-types/`, `bi_pairs/`, `platform_pairs/`, `data_apps/` | The spec corpus and the deterministic tools the specs call |
+
+One dispatcher skill, not one skill per command. A skills list of a few
+hundred entries would crowd the context window. The dispatcher reads the
+catalogue and the one specification it needs.
+
+## Install
+
+The package is published on its own, at
+`https://github.com/rittmananalytics/wire-grok-plugin`. That repository is
+public. The Wire source repository is not required.
+
+```
+git clone https://github.com/rittmananalytics/wire-grok-plugin.git
+grok --plugin-dir wire-grok-plugin
+```
+
+Or copy the clone to `~/.grok/plugins/wire`.
+
+Grok Bot uses the same plugin format. Load that directory as a local plugin.
+
+The hooks run `python3`. They refuse a lane only when `WIRE_INVOKED_BY=lane`.
+Ordinary chat is not a lane, so the rules stay off. Convention lint runs on
+written dbt, LookML, Cube, dbt Charts and Airflow files unless `WIRE_LINT=false`.
+
+`WIRE_ENFORCE=false` turns the lane rules off. `WIRE_PLUGIN_ROOT` overrides
+where the lint script and conventions are found. The hook sets it from
+`CURSOR_PLUGIN_ROOT` or from the plugin directory when those are present.
+
+## Running a command
+
+```
+/wire status 02-data-foundation
+/wire dbt-generate 02-data-foundation
+```
+
+The skill reads `skills/wire/references/commands.json`, then the matching file
+under `specs/`, and follows it.
+
+## What is not here
+
+- The Wire mod (the status band, the release-context prompt section, and the
+  instant commands `/wire-approve`, `/wire-park`, `/wire-handoff`). The
+  command specifications carry the same record keeping.
+- Per-command model stamping. The host chooses the model.
+- Usage telemetry. The skill does not send the Segment event the Claude
+  commands send.
+- The orchestrator, the release claim, and the spend ledger. Those live in
+  the Wire CLI, which this package does not run. A person can still set
+  `WIRE_INVOKED_BY=lane` and the lane variables, and the hooks enforce the
+  three lane rules.
+
+## Tests
+
+`wire/tests/grok/validate_grok_packaging.py` checks the hook's decisions, the
+agent conversion, and the built package.

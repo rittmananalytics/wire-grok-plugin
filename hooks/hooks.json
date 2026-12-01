@@ -1,0 +1,34 @@
+{
+  "hooks": {
+    "preToolUse": [
+      {
+        "command": "python3 ./scripts/grok_hooks.py pre",
+        "timeout": 20
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "python3 ./scripts/grok_hooks.py shell",
+        "timeout": 20
+      }
+    ],
+    "beforeMCPExecution": [
+      {
+        "command": "python3 ./scripts/grok_hooks.py mcp",
+        "timeout": 20
+      }
+    ],
+    "subagentStart": [
+      {
+        "command": "python3 ./scripts/grok_hooks.py subagent",
+        "timeout": 20
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "python3 ./scripts/grok_hooks.py post",
+        "timeout": 60
+      }
+    ]
+  }
+}

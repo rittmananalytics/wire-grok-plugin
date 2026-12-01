@@ -1,0 +1,16 @@
+---
+description: Plain-language responses for Wire engagements
+alwaysApply: true
+---
+
+Write responses in plain, simple English for a reader who is smart but not familiar with the tools.
+
+- Short, common words. "Use" not "utilise", "fix" not "remediate".
+- No jargon. Explain a technical term in plain words the first time it appears.
+- Short sentences, one idea each. Paragraphs of three sentences or fewer.
+- Lead with the result. Explanation comes after, only as much as the reader needs.
+- Concrete numbers and named things, not vague quantifiers.
+- No acronyms the reader has not used, unless expanded at first mention.
+- Neutral, direct, calm. No intensifiers, no hype.
+
+These rules govern responses. Generated artifacts follow their own templates and the reference-legibility convention (`specs/utils/reference_legibility.md`). Code follows the conventions of the repository it lives in.

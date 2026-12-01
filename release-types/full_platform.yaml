@@ -1,0 +1,349 @@
+wire_schema: "1.0"
+id: full_platform
+name: "Full Platform"
+description: "End-to-end data platform build — requirements through enablement, covering pipeline design, dbt transformation, semantic layer, dashboards, orchestration, testing, deployment, and user training."
+applicable_when:
+  - "Client is building a new data platform from scratch"
+  - "Scope includes ingestion, transformation, semantic layer, and BI layers"
+  - "Full 6-phase delivery lifecycle (Requirements → Design → Development → Testing → Deployment → Enablement)"
+
+phases:
+  # Optional. Discover, define and agree what the numbers mean before design
+  # bakes a definition in. Warning-level: the gate on the artifact below asks and
+  # records a skip reason rather than blocking, because a hard gate on a team that
+  # skips gates produces a skipped gate.
+  - id: business_rules
+    name: "Business Rules Discovery"
+    description: "Extract and agree the business rules for the domain in scope, from legacy systems and from the people who own the definitions"
+    required: false
+    requires_phase: null
+    artifacts:
+      - id: business_rules
+        command: business-rules
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+        required: false
+        sequence: 1
+        depends_on: []
+
+  - id: requirements
+    name: "Requirements"
+    description: "Capture and sign off the requirements specification from the SoW and stakeholder input"
+    required: true
+    requires_phase: null
+    artifacts:
+      - id: requirements
+        command: requirements
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/requirements"
+        required: true
+        sequence: 1
+        depends_on: []
+      # Optional. Runs when requirements carry [NEEDS CLARIFICATION] markers or a
+      # design choice needs a stakeholder decision. It was in 3.11.9's
+      # full_platform sequence and fell out of every release type when the
+      # sequences became YAML (wire#248), so no release type could produce it.
+      - id: workshops
+        command: workshops
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/requirements"
+        required: false
+        sequence: 2
+        depends_on:
+          - artifact: requirements
+            action: review
+            outcome: approved
+
+  - id: design
+    name: "Design"
+    description: "Design the conceptual model, pipeline architecture, data model, and dashboard mockups"
+    required: true
+    requires_phase: requirements
+    artifacts:
+      - id: conceptual_model
+        command: conceptual_model
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/design"
+        required: true
+        sequence: 1
+        depends_on:
+          - artifact: requirements
+            action: review
+            outcome: approved
+          - artifact: business_rules
+            action: review
+            outcome: approved
+            enforcement: advisory
+      - id: pipeline_design
+        command: pipeline_design
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/design"
+        required: true
+        sequence: 2
+        depends_on:
+          - artifact: conceptual_model
+            action: review
+            outcome: approved
+      # Optional. Worth running when identity resolution, cardinality or
+      # attribution is contested, so those decisions get reviewed as decisions
+      # rather than arriving already expressed as dbt models.
+      - id: logical_model
+        command: logical_model
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/design"
+        required: false
+        sequence: 3
+        depends_on:
+          - artifact: conceptual_model
+            action: review
+            outcome: approved
+      - id: data_model
+        command: data_model
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/design"
+        required: true
+        sequence: 4
+        depends_on:
+          - artifact: conceptual_model
+            action: review
+            outcome: approved
+      - id: mockups
+        command: mockups
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/design"
+        required: false
+        sequence: 5
+        depends_on:
+          - artifact: data_model
+            action: review
+            outcome: approved
+
+  - id: development
+    name: "Development"
+    description: "Build pipeline code, dbt models, semantic layer, dashboards, and orchestration"
+    required: true
+    requires_phase: design
+    artifacts:
+      - id: pipeline
+        command: pipeline
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/dev"
+          - "pipelines"
+          - "ingestion"
+          - "functions"
+          - "src"
+          - "cloud_functions"
+        required: true
+        sequence: 1
+        depends_on:
+          - artifact: pipeline_design
+            action: review
+            outcome: approved
+      - id: dbt
+        command: dbt
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/dev"
+          - "models"
+          - "tests"
+          - "macros"
+          - "seeds"
+          - "snapshots"
+          - "analyses"
+          - "dbt_project.yml"
+          - "packages.yml"
+        required: true
+        sequence: 2
+        depends_on:
+          - artifact: data_model
+            action: review
+            outcome: approved
+      - id: semantic_layer
+        command: semantic_layer
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/dev"
+          - "models"
+          - "views"
+          - "explores"
+          - "lookml"
+          - "dashboards"
+          - "cube"
+          - "semantic_models"
+        required: true
+        sequence: 3
+        depends_on:
+          - artifact: dbt
+            action: validate
+            outcome: PASS
+      - id: dashboards
+        command: dashboards
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/dev"
+        required: true
+        sequence: 4
+        depends_on:
+          - artifact: semantic_layer
+            action: validate
+            outcome: PASS
+      - id: orchestration
+        command: orchestration
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/dev"
+          - "dags"
+          - "orchestration"
+          - "dagster"
+          - "airflow"
+          - "jobs"
+          - ".github/workflows"
+        required: true
+        sequence: 5
+        depends_on:
+          - artifact: pipeline
+            action: validate
+            outcome: PASS
+      - id: dbtcharts
+        command: dbtcharts
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/dev"
+          - "charts"
+        required: false
+        sequence: 6
+        depends_on:
+          - artifact: dbt
+            action: validate
+            outcome: PASS
+      # Optional. Publishes the release's metadata (dbt manifest, LookML,
+      # skills) into the warehouse AGENTS schema for AI agents. The semantic
+      # layer gate is advisory: a dbt-only publication is a legitimate choice.
+      - id: agents_schema
+        command: agents_schema
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/dev"
+          - "agents.yml"
+          - ".github/workflows"
+          - "skills"
+        required: false
+        sequence: 7
+        depends_on:
+          - artifact: dbt
+            action: validate
+            outcome: PASS
+          - artifact: semantic_layer
+            action: validate
+            outcome: PASS
+            enforcement: advisory
+      # Optional, experimental (wire#387). A Looker Data App on the semantic
+      # layer, built from the same mockup chain as dashboards and gated the
+      # same way. Looker only in this release; bi_tool: omni stops.
+      - id: data_app
+        command: data_app
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/dev"
+          - "apps"
+        required: false
+        sequence: 8
+        depends_on:
+          - artifact: semantic_layer
+            action: validate
+            outcome: PASS
+
+  - id: testing
+    name: "Testing"
+    description: "Run data quality tests and UAT with stakeholders"
+    required: true
+    requires_phase: development
+    artifacts:
+      - id: data_quality
+        command: data_quality
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/dev"
+          - ".wire/releases/{release}/test"
+          - "models"
+          - "tests"
+          - "macros"
+        required: true
+        sequence: 1
+        depends_on:
+          - artifact: dbt
+            action: review
+            outcome: approved
+      - id: uat
+        command: uat
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/dev"
+          - ".wire/releases/{release}/test"
+        required: true
+        sequence: 2
+        depends_on:
+          - artifact: dashboards
+            action: review
+            outcome: approved
+
+  - id: deployment
+    name: "Deployment"
+    description: "Generate deployment artifacts, validate pre-deployment, and execute with approval"
+    required: true
+    requires_phase: testing
+    artifacts:
+      - id: deployment
+        command: deployment
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+          - ".wire/releases/{release}/dev"
+          - ".wire/releases/{release}/deploy"
+          - ".github/workflows"
+          - "deploy"
+          - "infra"
+          - "terraform"
+        required: true
+        sequence: 1
+        depends_on:
+          - artifact: data_quality
+            action: validate
+            outcome: PASS
+          - artifact: uat
+            action: review
+            outcome: approved
+
+  - id: enablement
+    name: "Enablement"
+    description: "Produce and deliver user training materials and system documentation"
+    required: true
+    requires_phase: deployment
+    artifacts:
+      - id: training
+        command: training
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+        required: true
+        sequence: 1
+        depends_on:
+          - artifact: deployment
+            action: review
+            outcome: approved
+      - id: documentation
+        command: documentation
+        owns:
+          - ".wire/releases/{release}/artifacts/{artifact}"
+        required: true
+        sequence: 2
+        depends_on:
+          - artifact: deployment
+            action: review
+            outcome: approved
