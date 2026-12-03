@@ -1,4 +1,4 @@
-# Wire for Grok Bot (experimental, version 4.6.12)
+# Wire for Grok Bot (experimental, version 4.6.13)
 
 This is the Grok Bot target of the Wire Framework, built by
 `wire/scripts/build-packages.sh` from the same specifications as the Claude

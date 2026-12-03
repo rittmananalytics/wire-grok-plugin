@@ -4,7 +4,7 @@ description: "Run one Wire Framework command for a data platform engagement (req
 argument-hint: "<command> <release-folder> [args]"
 ---
 
-# Wire (experimental, version 4.6.12)
+# Wire (experimental, version 4.6.13)
 
 This skill runs one Wire command. A Wire command is a workflow specification
 (a markdown file) that says, step by step, what to read, what to produce, what
