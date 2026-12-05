@@ -212,6 +212,8 @@ def check_plugin(plugin: Path, expected_version: str | None = None,
         except ValueError as exc:
             hook_doc = {}
             problems.append(f"hooks.json: not JSON ({exc})")
+        if not isinstance(hook_doc, dict) or hook_doc.get("version") != 1:
+            problems.append('hooks.json: needs "version": 1 at the top level, or Grok does not load the plugin\'s hooks')
         events = (hook_doc.get("hooks") or {}) if isinstance(hook_doc, dict) else {}
         for event in HOOK_EVENTS:
             rows = events.get(event) or []

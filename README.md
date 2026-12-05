@@ -1,4 +1,4 @@
-# Wire for Grok Bot (experimental, version 4.6.14)
+# Wire for Grok Bot (experimental, version 4.6.15)
 
 This is the Grok Bot target of the Wire Framework, built by
 `wire/scripts/build-packages.sh` from the same specifications as the Claude
@@ -43,7 +43,7 @@ Or copy the clone to `~/.grok/plugins/wire`.
 
 Grok Bot uses the same plugin format. Load that directory as a local plugin.
 
-The hooks run `python3`. They refuse a lane only when `WIRE_INVOKED_BY=lane`.
+The hooks run `python3`. Grok loads them from the plugin's `hooks/hooks.json`, which needs `"version": 1` (Wire 4.6.15 and later). Do not also copy them into a user-level hooks file: both would load and each hook would run twice. They refuse a lane only when `WIRE_INVOKED_BY=lane`.
 Ordinary chat is not a lane, so the rules stay off. Convention lint runs on
 written dbt, LookML, Cube, dbt Charts and Airflow files unless `WIRE_LINT=false`.
 
