@@ -1,4 +1,4 @@
-# Wire for Grok Bot (experimental, version 4.6.13)
+# Wire for Grok Bot (experimental, version 4.6.14)
 
 This is the Grok Bot target of the Wire Framework, built by
 `wire/scripts/build-packages.sh` from the same specifications as the Claude
@@ -50,6 +50,8 @@ written dbt, LookML, Cube, dbt Charts and Airflow files unless `WIRE_LINT=false`
 `WIRE_ENFORCE=false` turns the lane rules off. `WIRE_PLUGIN_ROOT` overrides
 where the lint script and conventions are found. The hook sets it from
 `CURSOR_PLUGIN_ROOT` or from the plugin directory when those are present.
+
+`WIRE_HOOK_LOG=<path>` appends one JSON line per hook call: time, event, tool, the files a write names, the lane label, the decision and its reason, and on a write the number of lint notes. It is the record that the hooks ran on a lane's own tool calls. An orchestrator can check it before it accepts a lane's work, rather than probing the hook afterwards. A failed write to the log never blocks a call.
 
 ## Running a command
 

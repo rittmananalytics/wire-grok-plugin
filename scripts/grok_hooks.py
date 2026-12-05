@@ -23,6 +23,13 @@ A lane is known from the environment, the same variables wire_hooks.py reads
 WIRE_LANE_STATE_FILE, WIRE_LANE_WAREHOUSE_SPEND, WIRE_ENFORCE=false).
 WIRE_LINT=false turns the lint off.
 
+WIRE_HOOK_LOG=<path> appends one JSON line per hook call: time, event, tool,
+the files a write names, the lane label (null outside a lane), the decision
+and its reason, and on postToolUse the number of lint notes. It is the record
+that the hooks ran on a lane's own tool calls, so an orchestrator can accept a
+lane's work on it. A failed write to the log never blocks the call. Off when
+unset.
+
 Plugin hooks run with the plugin directory as the working directory.
 CURSOR_PLUGIN_ROOT, when set, is copied to WIRE_PLUGIN_ROOT so the lint
 script resolves. Otherwise the parent of this script's directory is used
@@ -36,6 +43,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 # Names with punctuation stripped. Edit, MultiEdit, NotebookEdit, create_file
@@ -287,6 +295,49 @@ def post(payload: dict) -> dict | None:
     return {"additional_context": "\n\n".join(notes)}
 
 
+def log_call(mode: str, payload: dict, decision: dict | None) -> None:
+    """One WIRE_HOOK_LOG line for this call, when the variable is set."""
+    log_path = os.environ.get("WIRE_HOOK_LOG", "").strip()
+    if not log_path:
+        return
+    try:
+        cwd = payload.get("cwd") or os.getcwd()
+        lane = hooks.lane_from_env(dict(os.environ), cwd)
+        event = payload.get("hook_event_name") or mode
+        if mode == "shell":
+            name, tool_input = "Shell", {"command": payload.get("command") or ""}
+        elif mode == "subagent":
+            name, tool_input = "subagent", {}
+        else:
+            name, tool_input = canonical_tool(payload)
+        if mode == "post":
+            notes = (decision or {}).get("additional_context") or ""
+            outcome, why = "allow", ""
+            extra = {"lint_notes": notes.count("Wire conventions (") if notes else 0}
+        else:
+            outcome = "deny" if decision else "allow"
+            why = (decision or {}).get("reason") or ""
+            extra = {}
+        entry = {
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "event": event,
+            "mode": mode,
+            "tool_name": name,
+            "paths": write_paths(name, tool_input) if mode in ("pre", "post") else [],
+            "lane": getattr(lane, "label", None),
+            "invoked_by": os.environ.get("WIRE_INVOKED_BY") or None,
+            "decision": outcome,
+            "reason": why[:300],
+            # A shell command is logged only when refused, as wire_hooks.py does.
+            "command": str(tool_input.get("command", ""))[:200] if mode == "shell" and decision else "",
+            **extra,
+        }
+        with open(log_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry) + "\n")
+    except Exception:  # the log is evidence, never a reason to fail the call
+        pass
+
+
 def main(argv: list[str]) -> int:
     mode = argv[1] if len(argv) > 1 else "pre"
     raw = sys.stdin.read() if not sys.stdin.isatty() else ""
@@ -301,6 +352,7 @@ def main(argv: list[str]) -> int:
         decision = post(payload)
     else:
         decision = pre(payload, mode)
+    log_call(mode, payload, decision)
     if decision:
         print(json.dumps(decision))
     return 0
