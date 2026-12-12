@@ -119,6 +119,7 @@ def check_plugin(plugin: Path, expected_version: str | None = None,
 
     for rel in (
         ".cursor-plugin/plugin.json",
+        ".cursor-plugin/marketplace.json",
         "skills/wire/SKILL.md",
         "skills/wire/references/commands.json",
         "specs",
@@ -168,7 +169,28 @@ def check_plugin(plugin: Path, expected_version: str | None = None,
         if not isinstance(author, dict) or not author.get("name"):
             problems.append("manifest author.name is required")
 
-    for rel in ("skills/wire/SKILL.md", "README.md", ".cursor-plugin/plugin.json", "rules/plain-language.mdc"):
+    market_path = plugin / ".cursor-plugin/marketplace.json"
+    if market_path.exists():
+        try:
+            market = json.loads(market_path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            problems.append(f".cursor-plugin/marketplace.json: not JSON ({exc})")
+            market = {}
+        if not NAME_RE.match(str(market.get("name") or "")):
+            problems.append("marketplace name is not kebab-case")
+        if not (market.get("owner") or {}).get("name"):
+            problems.append("marketplace owner.name is required")
+        entries = [p for p in (market.get("plugins") or []) if isinstance(p, dict)]
+        wire = [p for p in entries if p.get("name") == "wire"]
+        if len(wire) != 1:
+            problems.append("marketplace must list the wire plugin once")
+        elif wire[0].get("source") != "./":
+            problems.append("marketplace wire entry must have source './' (the plugin is the repository root)")
+        elif expected_version and wire[0].get("version") != expected_version:
+            problems.append(f"marketplace wire version {wire[0].get('version')!r}, expected {expected_version!r}")
+
+    for rel in ("skills/wire/SKILL.md", "README.md", ".cursor-plugin/plugin.json",
+                ".cursor-plugin/marketplace.json", "rules/plain-language.mdc"):
         path = plugin / rel
         if path.exists() and VERSION_PLACEHOLDER in path.read_text(encoding="utf-8"):
             problems.append(f"{rel}: ships the raw {VERSION_PLACEHOLDER} placeholder")

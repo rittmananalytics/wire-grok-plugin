@@ -16,12 +16,13 @@ Wire command. This package is the one Grok Bot loads.
 | Path | What it is |
 |---|---|
 | `.cursor-plugin/plugin.json` | Plugin manifest |
+| `.cursor-plugin/marketplace.json` | Marketplace manifest, so the repository can be added as a marketplace. It lists one plugin, `wire`, at the repository root |
 | `skills/wire/` | The `/wire` dispatcher skill and `references/commands.json` (name, spec path, description, arguments) |
 | `skills/dbt-development/`, `skills/lookml-content-authoring/`, `skills/cube/` | The authoring skills, unchanged from the Claude plugin |
 | `agents/*.md` | The lane agents, generated from `wire/agents/<lane>/AGENT.md` |
 | `rules/plain-language.mdc` | Response style, applied on every turn |
 | `hooks/hooks.json`, `scripts/grok_hooks.py` | Lane rules and convention lint, as command hooks |
-| `mcp.json` | Atlassian, Context7, Coupler.io, Airbyte and Amplitude. The Claude manifest's Fathom URL is a placeholder, so it is not registered here |
+| `mcp.json` | Atlassian, Context7, Coupler.io, Airbyte and Amplitude. Fathom has no public URL, so it is not registered. Add your organisation's Fathom server yourself |
 | `specs/`, `TEMPLATES/`, `scripts/`, `conventions/`, `release-types/`, `bi_pairs/`, `platform_pairs/`, `data_apps/` | The spec corpus and the deterministic tools the specs call |
 
 One dispatcher skill, not one skill per command. A skills list of a few
@@ -42,6 +43,10 @@ grok --plugin-dir wire-grok-plugin
 Or copy the clone to `~/.grok/plugins/wire`.
 
 Grok Bot uses the same plugin format. Load that directory as a local plugin.
+
+To add it for a team in Grok Bot, register the repository as a marketplace:
+`https://github.com/rittmananalytics/wire-grok-plugin`. Grok Bot reads
+`.cursor-plugin/marketplace.json` and lists the `wire` plugin.
 
 The hooks run `python3`. Grok loads them from the plugin's `hooks/hooks.json`, which needs `"version": 1` (Wire 4.6.15 and later). Do not also copy them into a user-level hooks file: both would load and each hook would run twice. They refuse a lane only when `WIRE_INVOKED_BY=lane`.
 Ordinary chat is not a lane, so the rules stay off. Convention lint runs on
