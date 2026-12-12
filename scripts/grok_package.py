@@ -9,6 +9,11 @@ and by wire/tests/grok/validate_grok_packaging.py.
         name and description come from the front matter. The body is the
         AGENT.md body with a short lane preamble. No model field.
 
+    grok_package.py slash-commands --catalogue <commands.json> --out <dir>
+        One command file per Wire entry command (ENTRY_COMMANDS), named
+        wire-<command>.md, each handing off to the wire skill. Grok's own
+        /help, /new, /status and /mcp keep their names.
+
     grok_package.py check <plugin-dir>
         Structural checks on a built plugin directory. Exit 1 on findings.
         --version, --commands and --agents-src match codex_package.py check.
@@ -33,6 +38,14 @@ HOOK_EVENTS = (
 )
 VERSION_PLACEHOLDER = "__WIRE_" + "VERSION__"
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+# Wire's top-level commands, shipped as slash commands. The other commands run
+# through the wire skill (/wire <command>): a few hundred slash commands would
+# crowd the command menu and the context window.
+ENTRY_COMMANDS = (
+    "start", "new", "status", "help", "work", "autopilot", "delegate",
+    "persona", "mcp", "migrate", "adopt", "upgrade", "archive", "remove",
+)
 
 
 def load_codex_package():
@@ -102,6 +115,48 @@ def build_agents(src: Path, out: Path) -> list[str]:
     return names
 
 
+def slash_command_markdown(entry: dict) -> str:
+    command = entry["command"]
+    description = " ".join(str(entry.get("description") or "").split())
+    arguments = str(entry.get("arguments") or "").strip()
+    lines = [
+        "---",
+        f"name: wire-{command}",
+        f"description: {yaml_quote('Wire: ' + description)}",
+        "---",
+        "",
+        f"Run the Wire command `{command}` with the `wire` skill, exactly as if the user",
+        f"had typed `/wire {command}` followed by the text they gave after this command.",
+        "",
+        "Text given after this command: $ARGUMENTS",
+        "",
+        "If that line still shows the literal placeholder, use the text the user",
+        "typed after the command instead; it may be empty.",
+    ]
+    if arguments:
+        lines += ["", f"Arguments the command takes: `{arguments}`."]
+    lines += [
+        "",
+        "Follow the wire skill's steps: resolve the command in",
+        "`skills/wire/references/commands.json`, read its specification and run it.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def build_slash_commands(catalogue: Path, out: Path) -> list[str]:
+    entries = {e["command"]: e for e in json.loads(catalogue.read_text(encoding="utf-8"))}
+    missing = [c for c in ENTRY_COMMANDS if c not in entries]
+    if missing:
+        raise SystemExit(f"entry commands not in the catalogue: {', '.join(missing)}")
+    out.mkdir(parents=True, exist_ok=True)
+    names = []
+    for command in ENTRY_COMMANDS:
+        (out / f"wire-{command}.md").write_text(slash_command_markdown(entries[command]), encoding="utf-8")
+        names.append(f"wire-{command}")
+    return names
+
+
 def _front_matter(text: str) -> dict:
     meta, _body = codex.split_front_matter(text)
     return meta
@@ -138,6 +193,7 @@ def check_plugin(plugin: Path, expected_version: str | None = None,
         "mcp.json",
         "rules/plain-language.mdc",
         "agents",
+        "commands",
     ):
         need(rel)
     for skill in AUTHORING_SKILLS:
@@ -162,7 +218,7 @@ def check_plugin(plugin: Path, expected_version: str | None = None,
             problems.append("manifest name is not kebab-case")
         if expected_version and manifest.get("version") != expected_version:
             problems.append(f"manifest version {manifest.get('version')!r}, expected {expected_version!r}")
-        for key in ("skills", "agents", "rules", "hooks", "mcpServers"):
+        for key in ("skills", "agents", "rules", "hooks", "mcpServers", "commands"):
             if key not in manifest:
                 problems.append(f"manifest missing {key}")
         author = manifest.get("author") or {}
@@ -285,6 +341,19 @@ def check_plugin(plugin: Path, expected_version: str | None = None,
             if "single writer" not in body or "/wire skill" not in body:
                 problems.append(f"{path.name}: preamble does not carry the lane rules")
 
+    commands_dir = plugin / "commands"
+    if commands_dir.is_dir():
+        found = sorted(p.stem for p in commands_dir.glob("*.md"))
+        expected = sorted(f"wire-{c}" for c in ENTRY_COMMANDS)
+        if found != expected:
+            problems.append(f"commands/: expected {expected}, found {found}")
+        for path in commands_dir.glob("*.md"):
+            meta = _front_matter(path.read_text(encoding="utf-8"))
+            if meta.get("name") != path.stem:
+                problems.append(f"commands/{path.name}: name {meta.get('name')!r} does not match the file name")
+            if not meta.get("description"):
+                problems.append(f"commands/{path.name}: no description")
+
     readme = plugin / "README.md"
     if readme.exists() and "experimental" not in readme.read_text(encoding="utf-8").lower():
         problems.append("README does not say the package is experimental")
@@ -299,6 +368,10 @@ def main(argv: list[str]) -> int:
     agents.add_argument("--src", required=True)
     agents.add_argument("--out", required=True)
 
+    slash = sub.add_parser("slash-commands")
+    slash.add_argument("--catalogue", required=True)
+    slash.add_argument("--out", required=True)
+
     check = sub.add_parser("check")
     check.add_argument("plugin")
     check.add_argument("--version")
@@ -309,6 +382,10 @@ def main(argv: list[str]) -> int:
     if args.cmd == "agents":
         names = build_agents(Path(args.src), Path(args.out))
         print(f"{len(names)} agents: {', '.join(names)}")
+        return 0
+    if args.cmd == "slash-commands":
+        names = build_slash_commands(Path(args.catalogue), Path(args.out))
+        print(f"{len(names)} commands: {', '.join(names)}")
         return 0
     problems = check_plugin(
         Path(args.plugin),

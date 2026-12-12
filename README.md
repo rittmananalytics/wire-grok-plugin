@@ -17,6 +17,7 @@ Wire command. This package is the one Grok Bot loads.
 |---|---|
 | `.cursor-plugin/plugin.json` | Plugin manifest |
 | `.cursor-plugin/marketplace.json` | Marketplace manifest, so the repository can be added as a marketplace. It lists one plugin, `wire`, at the repository root |
+| `commands/wire-*.md` | 14 slash commands for Wire's top-level commands (`/wire-new`, `/wire-status`, `/wire-help` and others). Each hands off to the `wire` skill. They are prefixed so Grok's own `/new`, `/status`, `/help` and `/mcp` keep working |
 | `skills/wire/` | The `/wire` dispatcher skill and `references/commands.json` (name, spec path, description, arguments) |
 | `skills/dbt-development/`, `skills/lookml-content-authoring/`, `skills/cube/` | The authoring skills, unchanged from the Claude plugin |
 | `agents/*.md` | The lane agents, generated from `wire/agents/<lane>/AGENT.md` |
