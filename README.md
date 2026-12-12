@@ -16,12 +16,13 @@ Wire command. This package is the one Grok Bot loads.
 | Path | What it is |
 |---|---|
 | `.cursor-plugin/plugin.json` | Plugin manifest |
-| `.cursor-plugin/marketplace.json` | Marketplace manifest, so the repository can be added as a marketplace. It lists one plugin, `wire`, at the repository root |
+| `.cursor-plugin/marketplace.json` (repository root) | Marketplace manifest. It lists one plugin, `wire`, in the `wire/` folder. Every other path in this table is inside `wire/` |
 | `commands/wire-*.md` | 14 slash commands for Wire's top-level commands (`/wire-new`, `/wire-status`, `/wire-help` and others). Each hands off to the `wire` skill. They are prefixed so Grok's own `/new`, `/status`, `/help` and `/mcp` keep working |
 | `skills/wire/` | The `/wire` dispatcher skill and `references/commands.json` (name, spec path, description, arguments) |
 | `skills/dbt-development/`, `skills/lookml-content-authoring/`, `skills/cube/` | The authoring skills, unchanged from the Claude plugin |
 | `agents/*.md` | The lane agents, generated from `wire/agents/<lane>/AGENT.md` |
 | `rules/plain-language.mdc` | Response style, applied on every turn |
+| `rules/wire-guide.mdc` | How to use Wire in Grok Bot: which command to suggest, the order of work, and how to run commands. Loaded when the conversation is about Wire, not on every turn |
 | `hooks/hooks.json`, `scripts/grok_hooks.py` | Lane rules and convention lint, as command hooks |
 | `mcp.json` | Atlassian, Context7, Coupler.io, Airbyte and Amplitude. Fathom has no public URL, so it is not registered. Add your organisation's Fathom server yourself |
 | `specs/`, `TEMPLATES/`, `scripts/`, `conventions/`, `release-types/`, `bi_pairs/`, `platform_pairs/`, `data_apps/` | The spec corpus and the deterministic tools the specs call |
@@ -38,10 +39,10 @@ public. The Wire source repository is not required.
 
 ```
 git clone https://github.com/rittmananalytics/wire-grok-plugin.git
-grok --plugin-dir wire-grok-plugin
+grok --plugin-dir wire-grok-plugin/wire
 ```
 
-Or copy the clone to `~/.grok/plugins/wire`.
+Or copy `wire-grok-plugin/wire` to `~/.grok/plugins/wire`.
 
 Grok Bot uses the same plugin format. Load that directory as a local plugin.
 
@@ -58,6 +59,24 @@ where the lint script and conventions are found. The hook sets it from
 `CURSOR_PLUGIN_ROOT` or from the plugin directory when those are present.
 
 `WIRE_HOOK_LOG=<path>` appends one JSON line per hook call: time, event, tool, the files a write names, the lane label, the decision and its reason, and on a write the number of lint notes. It is the record that the hooks ran on a lane's own tool calls. An orchestrator can check it before it accepts a lane's work, rather than probing the hook afterwards. A failed write to the log never blocks a call.
+
+## Using Wire in Grok Bot
+
+Start with `/wire-start`. It asks a few questions and lists the commands to
+run next. On a repository with no `.wire/` folder, run `/wire-new` to set up
+the engagement and its first release.
+
+| Command | Use it to |
+|---|---|
+| `/wire-start` | Find out what to do next |
+| `/wire-new` | Set up an engagement, or add a release to one |
+| `/wire-status [release-folder]` | See what is done, in progress and next |
+| `/wire-work <release-folder> [ticket]` | Work one ticket in a release |
+| `/wire-help [command]` | List the commands, or explain one |
+| `/wire <command> <release-folder>` | Run any other command, for example `/wire requirements-generate 01-discovery` |
+
+Each artifact in a release goes through three commands: generate, validate,
+then review. `/wire-status` after each one shows the next step.
 
 ## Running a command
 

@@ -1,0 +1,58 @@
+---
+description: How to use the Wire Framework in Grok Bot. Apply when the user mentions Wire, a Wire command, an engagement, a release under .wire/releases, a SOW, or asks what to do next on a data platform project.
+alwaysApply: false
+---
+
+# Using Wire in Grok Bot
+
+Wire is a set of written workflows for delivering data platform projects:
+requirements, design, dbt models, semantic layers, dashboards, migrations and
+the reviews between them. Each workflow is a command. The `wire` skill runs
+them. This guide says which command to suggest and how to run it.
+
+## How the user runs a command
+
+| The user types | What it does |
+|---|---|
+| `/wire-start` | Asks a few questions and lists the next commands to run. Use it when the user is new to Wire or unsure what to do next |
+| `/wire-new` | Sets up an engagement in `.wire/`, or adds a release to one. Asks for the release type |
+| `/wire-status [release-folder]` | Shows where each release is: done, in progress, next |
+| `/wire-work <release-folder> [ticket]` | Works one ticket in a release: plan, approved run, pull request |
+| `/wire-help [command]` | Lists commands, or explains one |
+| `/wire <command> <release-folder> [args]` | Runs any of the other Wire commands, for example `/wire dbt-generate 02-data-foundation` |
+
+The other slash commands are `/wire-autopilot`, `/wire-delegate`,
+`/wire-persona`, `/wire-mcp`, `/wire-adopt`, `/wire-migrate`, `/wire-upgrade`,
+`/wire-archive` and `/wire-remove`. The user can also name a command in words
+("validate the dbt models for 02-data-foundation"). Run it through the `wire`
+skill the same way.
+
+## The normal order of work
+
+1. `/wire-start`, or `/wire-new` when there is no `.wire/` folder yet.
+2. `/wire-new` creates a release from a release type in `release-types/`
+   (for example `full_platform`, `dbt_development`, `bi_migration`,
+   `discovery_shape_up`). The release type sets the phases and the commands.
+3. In each phase, an artifact goes through three commands:
+   `<artifact>-generate`, then `<artifact>-validate`, then `<artifact>-review`.
+   For example `requirements-generate`, `requirements-validate`,
+   `requirements-review`. Review records the client's or reviewer's decision.
+4. `/wire-status <release-folder>` after each step shows what is next.
+   Suggest the next command from it. Do not skip a phase the status file
+   marks as required.
+5. For an existing project not set up with Wire, use `/wire-adopt`.
+
+## Rules for running commands
+
+- Run a command only through the `wire` skill. It reads the command's
+  specification and follows it step by step. Never guess a command name. If
+  none matches, show the three closest and ask.
+- A specification's precondition gate can stop a command. Say which
+  condition failed and which command clears it.
+- Stop and ask where a specification asks the user. Do not decide on their
+  behalf.
+- Release folders live under `.wire/releases/` in the user's repository. A
+  command that needs one and was not given one: list the folders and ask.
+- Connectors (Atlassian, Fathom, Notion and others) are optional. If a
+  specification needs one that is not connected, follow its "if unavailable"
+  path and tell the user which connector would help.

@@ -14,6 +14,9 @@ and by wire/tests/grok/validate_grok_packaging.py.
         wire-<command>.md, each handing off to the wire skill. Grok's own
         /help, /new, /status and /mcp keep their names.
 
+    grok_package.py check-marketplace <repo-root>
+        The published repository: marketplace.json at the root, plugin in wire/.
+
     grok_package.py check <plugin-dir>
         Structural checks on a built plugin directory. Exit 1 on findings.
         --version, --commands and --agents-src match codex_package.py check.
@@ -174,7 +177,6 @@ def check_plugin(plugin: Path, expected_version: str | None = None,
 
     for rel in (
         ".cursor-plugin/plugin.json",
-        ".cursor-plugin/marketplace.json",
         "skills/wire/SKILL.md",
         "skills/wire/references/commands.json",
         "specs",
@@ -192,6 +194,7 @@ def check_plugin(plugin: Path, expected_version: str | None = None,
         "hooks/hooks.json",
         "mcp.json",
         "rules/plain-language.mdc",
+        "rules/wire-guide.mdc",
         "agents",
         "commands",
     ):
@@ -225,28 +228,7 @@ def check_plugin(plugin: Path, expected_version: str | None = None,
         if not isinstance(author, dict) or not author.get("name"):
             problems.append("manifest author.name is required")
 
-    market_path = plugin / ".cursor-plugin/marketplace.json"
-    if market_path.exists():
-        try:
-            market = json.loads(market_path.read_text(encoding="utf-8"))
-        except ValueError as exc:
-            problems.append(f".cursor-plugin/marketplace.json: not JSON ({exc})")
-            market = {}
-        if not NAME_RE.match(str(market.get("name") or "")):
-            problems.append("marketplace name is not kebab-case")
-        if not (market.get("owner") or {}).get("name"):
-            problems.append("marketplace owner.name is required")
-        entries = [p for p in (market.get("plugins") or []) if isinstance(p, dict)]
-        wire = [p for p in entries if p.get("name") == "wire"]
-        if len(wire) != 1:
-            problems.append("marketplace must list the wire plugin once")
-        elif wire[0].get("source") != "./":
-            problems.append("marketplace wire entry must have source './' (the plugin is the repository root)")
-        elif expected_version and wire[0].get("version") != expected_version:
-            problems.append(f"marketplace wire version {wire[0].get('version')!r}, expected {expected_version!r}")
-
-    for rel in ("skills/wire/SKILL.md", "README.md", ".cursor-plugin/plugin.json",
-                ".cursor-plugin/marketplace.json", "rules/plain-language.mdc"):
+    for rel in ("skills/wire/SKILL.md", "README.md", ".cursor-plugin/plugin.json", "rules/plain-language.mdc"):
         path = plugin / rel
         if path.exists() and VERSION_PLACEHOLDER in path.read_text(encoding="utf-8"):
             problems.append(f"{rel}: ships the raw {VERSION_PLACEHOLDER} placeholder")
@@ -360,6 +342,42 @@ def check_plugin(plugin: Path, expected_version: str | None = None,
     return problems
 
 
+def check_marketplace(root: Path, expected_version: str | None = None) -> list[str]:
+    """The published repository: .cursor-plugin/marketplace.json at the root
+    and the plugin in wire/, which the marketplace entry names as its source."""
+    problems: list[str] = []
+    market_path = root / ".cursor-plugin/marketplace.json"
+    if not market_path.exists():
+        return ["missing .cursor-plugin/marketplace.json"]
+    try:
+        market = json.loads(market_path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        return [f".cursor-plugin/marketplace.json: not JSON ({exc})"]
+    if VERSION_PLACEHOLDER in market_path.read_text(encoding="utf-8"):
+        problems.append(f".cursor-plugin/marketplace.json: ships the raw {VERSION_PLACEHOLDER} placeholder")
+    if not NAME_RE.match(str(market.get("name") or "")):
+        problems.append("marketplace name is not kebab-case")
+    if not (market.get("owner") or {}).get("name"):
+        problems.append("marketplace owner.name is required")
+    entries = [p for p in (market.get("plugins") or []) if isinstance(p, dict)]
+    wire = [p for p in entries if p.get("name") == "wire"]
+    if len(wire) != 1:
+        problems.append("marketplace must list the wire plugin once")
+        return problems
+    if wire[0].get("source") != "wire":
+        problems.append("marketplace wire entry must have source 'wire' (the plugin is in wire/)")
+    if expected_version and wire[0].get("version") != expected_version:
+        problems.append(f"marketplace wire version {wire[0].get('version')!r}, expected {expected_version!r}")
+    if not (root / "wire/.cursor-plugin/plugin.json").is_file():
+        problems.append("missing wire/.cursor-plugin/plugin.json")
+    if (root / ".cursor-plugin/plugin.json").exists():
+        problems.append(".cursor-plugin/plugin.json at the repository root would make the root a plugin too")
+    for rel in ("README.md", "LICENSE"):
+        if not (root / rel).exists():
+            problems.append(f"missing {rel} at the repository root")
+    return problems
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Grok Bot plugin build helpers")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -371,6 +389,10 @@ def main(argv: list[str]) -> int:
     slash = sub.add_parser("slash-commands")
     slash.add_argument("--catalogue", required=True)
     slash.add_argument("--out", required=True)
+
+    market = sub.add_parser("check-marketplace")
+    market.add_argument("root")
+    market.add_argument("--version")
 
     check = sub.add_parser("check")
     check.add_argument("plugin")
@@ -387,6 +409,11 @@ def main(argv: list[str]) -> int:
         names = build_slash_commands(Path(args.catalogue), Path(args.out))
         print(f"{len(names)} commands: {', '.join(names)}")
         return 0
+    if args.cmd == "check-marketplace":
+        problems = check_marketplace(Path(args.root), expected_version=args.version)
+        for problem in problems:
+            print(problem)
+        return 1 if problems else 0
     problems = check_plugin(
         Path(args.plugin),
         expected_version=args.version,

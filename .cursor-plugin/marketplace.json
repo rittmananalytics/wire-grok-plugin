@@ -11,7 +11,7 @@
   "plugins": [
     {
       "name": "wire",
-      "source": "./",
+      "source": "wire",
       "description": "The Wire Framework for Grok Bot (experimental): one wire skill over the Wire command catalogue, the dbt, LookML and Cube authoring skills, lane agents, and lane-rule hooks.",
       "version": "4.6.15"
     }
