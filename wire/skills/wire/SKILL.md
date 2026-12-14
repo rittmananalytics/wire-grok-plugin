@@ -4,7 +4,7 @@ description: "Run one Wire Framework command for a data platform engagement (req
 argument-hint: "<command> <release-folder> [args]"
 ---
 
-# Wire (experimental, version 4.6.16)
+# Wire (experimental, version 4.6.17)
 
 This skill runs one Wire command. A Wire command is a workflow specification
 (a markdown file) that says, step by step, what to read, what to produce, what
@@ -63,7 +63,10 @@ host sets it. Everything a specification refers to lives there:
 
 An orchestrating session may run you as a lane with `WIRE_INVOKED_BY=lane`
 in the environment and a lane brief in the prompt (`Lane:`, `Release:`,
-`Tasks:`, `Owns:`, `State file:`, `Resume:`). Then:
+`Tasks:`, `Owns:`, `State file:`, `Resume:`). The orchestrator must also set
+the brief as a file (`WIRE_LANE_BRIEF`) or as lane variables
+(`WIRE_LANE_LABEL`, `WIRE_LANE_OWNS`, `WIRE_LANE_STATE_FILE`), because the
+checks below read the environment, not the prompt. Then:
 
 - Write only under the directories `Owns:` lists, plus your state file and
   `decisions.md`.
@@ -73,9 +76,42 @@ in the environment and a lane brief in the prompt (`Lane:`, `Release:`,
   state file and report it.
 - Keep incremental state in the state file so a restart resumes from it.
 
-The plugin hooks (`scripts/grok_hooks.py`) refuse a write or spawn that breaks
-these rules. A refusal is not an error to work around. Record the need in your
-state file and report it.
+Grok Build cloud agents do not run a plugin's own hooks, so a lane checks
+itself. Run these from the repository root, with `<plugin>` as found in
+section 2. They are required steps in a lane, not optional extras:
+
+1. **Before any other step**, run
+   `python3 <plugin>/scripts/grok_hooks.py lane-start --command "/wire <command> <release-folder>"`.
+   It prints the lane, its `Owns:` directories and the rules, and records the
+   start in `WIRE_HOOK_LOG`. Exit 1 means the brief file and lane variables
+   are missing: stop and report it. Do not work without them.
+2. **Before each file write** (create, edit, delete, patch), run
+   `python3 <plugin>/scripts/grok_hooks.py check-write <path> [<path> ...]`.
+   Exit 2 means refused: do not write the file.
+3. **Before a shell command that writes files**, pass the exact command on
+   standard input through a quoted heredoc, so the shell does not run or
+   expand any part of it during the check:
+
+   ```
+   python3 <plugin>/scripts/grok_hooks.py check-shell <<'WIRE_CMD'
+   <command, exactly as you will run it>
+   WIRE_CMD
+   ```
+
+   Exit 2 means refused: do not run it. Never wrap the command in quotes on
+   the check's own command line.
+4. **Before starting a sub-agent**, run
+   `python3 <plugin>/scripts/grok_hooks.py check-spawn`. In a lane it always
+   refuses.
+5. **After writing a dbt, LookML, Cube, dbt Charts or Airflow file**, run
+   `python3 <plugin>/scripts/grok_hooks.py lint <path> [<path> ...]` and fix
+   the findings in the same turn, or record why one stands in your state file.
+
+Each call writes one line to `WIRE_HOOK_LOG` with `"source": "command"`. That
+log is the evidence the orchestrator checks. Where the host does run the
+plugin hooks, they refuse the same things and log with `"source": "hook"`.
+A refusal is not an error to work around. Record the need in your state file
+and report it.
 
 ## 5. Harness differences
 

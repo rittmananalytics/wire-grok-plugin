@@ -30,6 +30,23 @@ that the hooks ran on a lane's own tool calls, so an orchestrator can accept a
 lane's work on it. A failed write to the log never blocks the call. Off when
 unset.
 
+Command-side checks (wire#473). Grok Build cloud agents do not run a loaded
+plugin's own hooks.json, so the /wire skill runs the same decisions itself in
+a lane. These take arguments, not a JSON payload, and use the current
+directory as the repository:
+
+    python3 grok_hooks.py lane-start [--command "<wire command>"]
+    python3 grok_hooks.py check-write <path> [<path> ...]
+    python3 grok_hooks.py check-shell <<'WIRE_CMD'   (command on stdin)
+    python3 grok_hooks.py check-spawn
+    python3 grok_hooks.py lint <path> [<path> ...]
+
+Exit 0 allows, exit 2 refuses (the reason is printed), exit 1 is lane-start
+finding WIRE_INVOKED_BY=lane with no lane variables to enforce. Each call
+writes a WIRE_HOOK_LOG line with "source": "command"; a line a host hook
+writes has "source": "hook". lane-start reports whether any hook line is in
+the log yet, so the record says whether the host ran the hooks.
+
 Plugin hooks run with the plugin directory as the working directory.
 CURSOR_PLUGIN_ROOT, when set, is copied to WIRE_PLUGIN_ROOT so the lint
 script resolves. Otherwise the parent of this script's directory is used
@@ -295,10 +312,23 @@ def post(payload: dict) -> dict | None:
     return {"additional_context": "\n\n".join(notes)}
 
 
-def log_call(mode: str, payload: dict, decision: dict | None) -> None:
-    """One WIRE_HOOK_LOG line for this call, when the variable is set."""
+def write_log(entry: dict) -> None:
+    """Append one WIRE_HOOK_LOG line, when the variable is set. A failed write
+    is ignored: the log is evidence, never a reason to fail the call."""
     log_path = os.environ.get("WIRE_HOOK_LOG", "").strip()
     if not log_path:
+        return
+    try:
+        line = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **entry}
+        with open(log_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(line) + "\n")
+    except Exception:
+        pass
+
+
+def log_call(mode: str, payload: dict, decision: dict | None) -> None:
+    """One WIRE_HOOK_LOG line for this hook call, when the variable is set."""
+    if not os.environ.get("WIRE_HOOK_LOG", "").strip():
         return
     try:
         cwd = payload.get("cwd") or os.getcwd()
@@ -319,7 +349,7 @@ def log_call(mode: str, payload: dict, decision: dict | None) -> None:
             why = (decision or {}).get("reason") or ""
             extra = {}
         entry = {
-            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "source": "hook",
             "event": event,
             "mode": mode,
             "tool_name": name,
@@ -332,14 +362,212 @@ def log_call(mode: str, payload: dict, decision: dict | None) -> None:
             "command": str(tool_input.get("command", ""))[:200] if mode == "shell" and decision else "",
             **extra,
         }
-        with open(log_path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry) + "\n")
     except Exception:  # the log is evidence, never a reason to fail the call
-        pass
+        return
+    write_log(entry)
+
+
+# ------------------------------------------------- command-side checks (#473)
+
+COMMAND_MODES = ("lane-start", "check-write", "check-shell", "check-spawn", "lint")
+ALLOW, ERROR, REFUSE = 0, 1, 2
+
+
+def command_cwd() -> str:
+    """The repository directory as the shell spells it. PWD keeps the
+    spelling the lane variables were written with (on macOS /var, where
+    getcwd() gives /private/var); it is used only when it is the same
+    directory as getcwd()."""
+    real = os.getcwd()
+    shell = os.environ.get("PWD", "").strip()
+    if shell and shell != real:
+        try:
+            if os.path.samefile(shell, real):
+                return shell
+        except OSError:
+            pass
+    return real
+
+
+def hooks_seen() -> bool:
+    """True when WIRE_HOOK_LOG already holds a line a host hook wrote. Lines
+    from before the source field existed came only from hooks."""
+    log_path = os.environ.get("WIRE_HOOK_LOG", "").strip()
+    if not log_path:
+        return False
+    try:
+        with open(log_path, encoding="utf-8") as fh:
+            for raw in fh:
+                try:
+                    line = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(line, dict) and line.get("source", "hook") == "hook":
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+def command_entry(event: str, lane, **fields) -> dict:
+    return {
+        "source": "command",
+        "event": event,
+        "mode": "command",
+        "lane": getattr(lane, "label", None),
+        "invoked_by": os.environ.get("WIRE_INVOKED_BY") or None,
+        **fields,
+    }
+
+
+def lane_start(args: list[str]) -> int:
+    """Say whether this run is a lane and which rules apply, and log it."""
+    command = ""
+    if "--command" in args:
+        at = args.index("--command")
+        command = " ".join(args[at + 1:]).strip()
+    cwd = command_cwd()
+    env = dict(os.environ)
+    declared = env.get("WIRE_INVOKED_BY", "").strip().lower() == "lane"
+    enforce_off = env.get("WIRE_ENFORCE", "").strip().lower() == "false"
+    lane = hooks.lane_from_env(env, cwd)
+    seen = hooks_seen()
+    log_set = bool(env.get("WIRE_HOOK_LOG", "").strip())
+    code = ALLOW
+    if not declared:
+        lines = ["Not a lane (WIRE_INVOKED_BY is not lane). The lane rules do not apply."]
+        outcome, why = "allow", "not a lane"
+    elif enforce_off:
+        lines = ["Lane, with WIRE_ENFORCE=false. The lane rules are off for this run."]
+        outcome, why = "allow", "WIRE_ENFORCE=false"
+    elif lane is None:
+        lines = [
+            "WIRE_INVOKED_BY=lane, but no lane brief file or lane variables are set",
+            "(WIRE_LANE_BRIEF, or WIRE_LANE_LABEL / WIRE_LANE_OWNS). A brief in the prompt",
+            "alone is not enough: the checks read the environment. Stop and report this",
+            "to the orchestrator.",
+        ]
+        outcome, why, code = "error", "lane declared without a brief or lane variables", ERROR
+    else:
+        lines = [
+            f"Lane: {lane.label}",
+            "Owns: " + (", ".join(lane.owns) if lane.owns else "(none listed)"),
+            f"State file: {lane.state_file or '(none)'}",
+            "Rules: no sub-agent; write only under Owns, the state file and decisions.md;",
+            "never write status.md or execution_log.md.",
+            "Run check-write before each write, check-shell before a shell command that",
+            "writes, and lint after writing a dbt, LookML, Cube, dbt Charts or Airflow file.",
+        ]
+        if lane.warehouse_spend:
+            lines.append(f"Warehouse spend: {lane.warehouse_spend}")
+        outcome, why = "allow", "lane rules on"
+    if declared:
+        lines.append("Hook log: " + (env["WIRE_HOOK_LOG"] if log_set else "not set (WIRE_HOOK_LOG), no evidence is recorded"))
+        lines.append("Host hooks seen in the log: " + ("yes" if seen else "no, so these command checks are the only enforcement"))
+    write_log(command_entry("laneStart", lane, tool_name="", paths=[], decision=outcome, reason=why,
+                            command=command[:200], hooks_seen=seen,
+                            owns=list(getattr(lane, "owns", []) or [])))
+    print("\n".join(lines))
+    return code
+
+
+def check_write(paths: list[str]) -> int:
+    cwd = command_cwd()
+    lane = hooks.lane_from_env(dict(os.environ), cwd)
+    if not paths:
+        print("check-write needs at least one path.")
+        return ERROR
+    refusal = None
+    for rel in paths:
+        refusal = pre({"cwd": cwd, "tool_name": "Write", "tool_input": {"path": rel}}, "pre")
+        if refusal:
+            break
+    why = (refusal or {}).get("reason") or ""
+    write_log(command_entry("checkWrite", lane, tool_name="Write", paths=paths,
+                            decision="deny" if refusal else "allow", reason=why[:300]))
+    if refusal:
+        print("Refused: " + why)
+        return REFUSE
+    print("Allowed: " + ", ".join(paths))
+    return ALLOW
+
+
+def check_shell(args: list[str]) -> int:
+    """The command comes on stdin (a quoted heredoc, so the shell does not
+    re-parse it), or as arguments for a command with no quoting of its own."""
+    if args:
+        command = " ".join(args).strip()
+    else:
+        command = sys.stdin.read().strip() if not sys.stdin.isatty() else ""
+    if not command:
+        print("check-shell needs the command on stdin or as arguments.")
+        return ERROR
+    cwd = command_cwd()
+    lane = hooks.lane_from_env(dict(os.environ), cwd)
+    refusal = pre({"cwd": cwd, "command": command}, "shell")
+    why = (refusal or {}).get("reason") or ""
+    write_log(command_entry("checkShell", lane, tool_name="Shell", paths=[],
+                            decision="deny" if refusal else "allow", reason=why[:300],
+                            command=command[:200] if refusal else ""))
+    if refusal:
+        print("Refused: " + why)
+        return REFUSE
+    print("Allowed.")
+    return ALLOW
+
+
+def check_spawn() -> int:
+    lane = hooks.lane_from_env(dict(os.environ), command_cwd())
+    refusal = pre({"cwd": command_cwd()}, "subagent")
+    why = (refusal or {}).get("reason") or ""
+    write_log(command_entry("checkSpawn", lane, tool_name="subagent", paths=[],
+                            decision="deny" if refusal else "allow", reason=why[:300]))
+    if refusal:
+        print("Refused: " + why)
+        return REFUSE
+    print("Allowed.")
+    return ALLOW
+
+
+def lint_command(paths: list[str]) -> int:
+    """Convention lint on written files. Findings are notes to fix, not a refusal."""
+    ensure_plugin_root()
+    env = dict(os.environ)
+    cwd = command_cwd()
+    lane = hooks.lane_from_env(env, cwd)
+    off = env.get("WIRE_LINT", "").strip().lower() == "false"
+    root = hooks.plugin_root(env, Path(__file__).resolve().parent)
+    notes = [] if off or root is None else lint_notes(paths, cwd, env)
+    outcome = "skipped" if off or root is None else "allow"
+    why = "WIRE_LINT=false" if off else ("conventions not found" if root is None else "")
+    write_log(command_entry("lint", lane, tool_name="lint", paths=paths, decision=outcome,
+                            reason=why, lint_notes=len(notes)))
+    if outcome == "skipped":
+        print(f"Lint not run: {why}.")
+    elif notes:
+        print("\n\n".join(notes))
+    else:
+        print("No convention findings.")
+    return ALLOW
+
+
+def command_main(mode: str, args: list[str]) -> int:
+    if mode == "lane-start":
+        return lane_start(args)
+    if mode == "check-write":
+        return check_write(args)
+    if mode == "check-shell":
+        return check_shell(args)
+    if mode == "check-spawn":
+        return check_spawn()
+    return lint_command(args)
 
 
 def main(argv: list[str]) -> int:
     mode = argv[1] if len(argv) > 1 else "pre"
+    if mode in COMMAND_MODES:
+        ensure_plugin_root()
+        return command_main(mode, argv[2:])
     raw = sys.stdin.read() if not sys.stdin.isatty() else ""
     try:
         payload = json.loads(raw) if raw.strip() else {}

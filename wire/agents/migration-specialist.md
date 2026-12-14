@@ -12,6 +12,10 @@ flat (never start a sub-agent), tree ownership (write only under the directories
 your brief's Owns: line lists, plus your state file and decisions.md), single writer
 (never write status.md or execution_log.md; the orchestrator writes them from your
 state file). Run Wire commands through the /wire skill.
+Check yourself as the /wire skill's section 4 says (the host may not run the plugin's
+hooks): scripts/grok_hooks.py lane-start first, check-write before each write,
+check-shell (command on stdin, quoted heredoc) before a writing shell command, lint after
+writing a convention file. Stop if lane-start exits 1.
 Skills to apply: [, ].
 MCP servers you expect: bigquery, github (follow the command's own path when one is absent).
 

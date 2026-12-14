@@ -1,4 +1,4 @@
-# Wire for Grok Bot (experimental, version 4.6.16)
+# Wire for Grok Bot (experimental, version 4.6.17)
 
 This is the Grok Bot target of the Wire Framework, built by
 `wire/scripts/build-packages.sh` from the same specifications as the Claude
@@ -60,6 +60,8 @@ where the lint script and conventions are found. The hook sets it from
 
 `WIRE_HOOK_LOG=<path>` appends one JSON line per hook call: time, event, tool, the files a write names, the lane label, the decision and its reason, and on a write the number of lint notes. It is the record that the hooks ran on a lane's own tool calls. An orchestrator can check it before it accepts a lane's work, rather than probing the hook afterwards. A failed write to the log never blocks a call.
 
+Grok Build cloud agents do not run a loaded plugin's own `hooks.json` (wire#473). So in a lane the `/wire` skill runs the same checks itself through `scripts/grok_hooks.py`: `lane-start` before any other step, `check-write` before each write, `check-shell` before a shell command that writes (the command on standard input through a quoted heredoc), `check-spawn` before a sub-agent, and `lint` after writing a dbt, LookML, Cube, dbt Charts or Airflow file. Exit 2 is a refusal. Each call writes a `WIRE_HOOK_LOG` line with `"source": "command"`; a line from a host hook has `"source": "hook"`. `lane-start` records whether any hook line is in the log yet, so the log shows whether the host ran the hooks. The checks read the lane from the environment (`WIRE_LANE_BRIEF`, or `WIRE_LANE_LABEL` and `WIRE_LANE_OWNS`), so the orchestrator must set it; a brief only in the prompt makes `lane-start` exit 1. Where the host runs them, the hooks are a second layer. Do not add a `.cursor/hooks.json` to the client repository to make them run.
+
 ## Using Wire in Grok Bot
 
 Start with `/wire-start`. It asks a few questions and lists the commands to
@@ -98,8 +100,8 @@ under `specs/`, and follows it.
   commands send.
 - The orchestrator, the release claim, and the spend ledger. Those live in
   the Wire CLI, which this package does not run. A person can still set
-  `WIRE_INVOKED_BY=lane` and the lane variables, and the hooks enforce the
-  three lane rules.
+  `WIRE_INVOKED_BY=lane` and the lane variables, and the `/wire` skill and
+  the hooks enforce the three lane rules.
 
 ## Tests
 
