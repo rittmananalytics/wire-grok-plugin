@@ -468,7 +468,7 @@ def domain_of(path: str, text: str | None) -> str | None:
         return "cube"
     if re.search(r"(^|/)models/.*\.(sql|ya?ml)$", p):
         return "dbt"
-    if re.search(r"(^|/)dags/.*\.py$", p):
+    if re.search(r"(^|/)dags/.*\.(py|ya?ml)$", p):
         return "airflow"
     return None
 
