@@ -47,6 +47,13 @@ writes a WIRE_HOOK_LOG line with "source": "command"; a line a host hook
 writes has "source": "hook". lane-start reports whether any hook line is in
 the log yet, so the record says whether the host ran the hooks.
 
+    python3 grok_hooks.py lane-summary <hook-log> <state-file>
+
+is the orchestrator's, at consolidation (wire#481, decision D2): it writes
+one line, `Wire checks: <n> run, <r> refused, source: <hook|command>`, into
+the lane's state file, which is committed with the work. The raw log stays in
+.wire/local/ and is never committed.
+
 Plugin hooks run with the plugin directory as the working directory.
 CURSOR_PLUGIN_ROOT, when set, is copied to WIRE_PLUGIN_ROOT so the lint
 script resolves. Otherwise the parent of this script's directory is used
@@ -369,7 +376,8 @@ def log_call(mode: str, payload: dict, decision: dict | None) -> None:
 
 # ------------------------------------------------- command-side checks (#473)
 
-COMMAND_MODES = ("lane-start", "check-write", "check-shell", "check-spawn", "lint")
+COMMAND_MODES = ("lane-start", "check-write", "check-shell", "check-spawn", "lint", "lane-summary")
+SUMMARY_PREFIX = "Wire checks:"
 ALLOW, ERROR, REFUSE = 0, 1, 2
 
 
@@ -551,7 +559,63 @@ def lint_command(paths: list[str]) -> int:
     return ALLOW
 
 
+def summarize_log(lines: list[str]) -> dict:
+    """{checks, refusals, sources}: what a lane's WIRE_HOOK_LOG records."""
+    checks = refusals = 0
+    sources: set[str] = set()
+    for raw in lines:
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict):
+            continue
+        checks += 1
+        if str(entry.get("decision", "")).lower() in ("deny", "refuse", "refused"):
+            refusals += 1
+        sources.add(str(entry.get("source") or "hook"))
+    return {"checks": checks, "refusals": refusals, "sources": sorted(sources)}
+
+
+def summary_line(summary: dict, when: str) -> str:
+    source = " and ".join(summary["sources"]) if summary["sources"] else "none"
+    return (f"{SUMMARY_PREFIX} {summary['checks']} run, {summary['refusals']} refused, "
+            f"source: {source} (WIRE_HOOK_LOG, {when})")
+
+
+def lane_summary(args: list[str]) -> int:
+    """Decision D2 (wire#481): the orchestrator, when it consolidates a lane,
+    reads the lane's WIRE_HOOK_LOG and writes one summary line into the lane's
+    state file. The line is committed with the work; the raw log never is.
+
+        grok_hooks.py lane-summary <hook-log> <state-file>
+
+    An existing `Wire checks:` line is replaced, so running it twice leaves
+    one line. Exit 1 when the state file does not exist. A lane never runs
+    this: the orchestrator does, after the lane has stopped."""
+    if len(args) != 2:
+        print("Usage: grok_hooks.py lane-summary <hook-log> <state-file>")
+        return ERROR
+    if os.environ.get("WIRE_INVOKED_BY", "").strip() == "lane":
+        print("Refused: a lane does not summarise its own checks; the orchestrator does at consolidation.")
+        return REFUSE
+    log_path, state_path = Path(args[0]), Path(args[1])
+    if not state_path.is_file():
+        print(f"No state file at {state_path}.")
+        return ERROR
+    lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines() if log_path.is_file() else []
+    line = summary_line(summarize_log(lines), time.strftime("%Y-%m-%d %H:%MZ", time.gmtime()))
+    text = state_path.read_text(encoding="utf-8")
+    kept = [l for l in text.splitlines() if not l.startswith(SUMMARY_PREFIX)]
+    body = "\n".join(kept).rstrip("\n")
+    state_path.write_text((body + "\n\n" if body else "") + line + "\n", encoding="utf-8")
+    print(line)
+    return ALLOW
+
+
 def command_main(mode: str, args: list[str]) -> int:
+    if mode == "lane-summary":
+        return lane_summary(args)
     if mode == "lane-start":
         return lane_start(args)
     if mode == "check-write":

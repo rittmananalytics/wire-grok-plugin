@@ -41,6 +41,15 @@ HOOK_EVENTS = (
 )
 VERSION_PLACEHOLDER = "__WIRE_" + "VERSION__"
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+# A script path in a spec, with whatever folders come before `scripts/`.
+SPEC_SCRIPT_RE = re.compile(r"((?:[A-Za-z0-9_.${}<>-]+/)*)scripts/([A-Za-z0-9_]+\.py)")
+
+
+def spec_scripts(text: str) -> set[str]:
+    """The framework scripts a spec names (`<wire>/scripts/x.py`,
+    `wire/scripts/x.py`, `scripts/x.py`), not those a skill carries
+    (`skills/<skill>/scripts/x.py`)."""
+    return {name for prefix, name in SPEC_SCRIPT_RE.findall(text) if "skills/" not in prefix}
 
 # Wire's top-level commands, shipped as slash commands. The other commands run
 # through the wire skill (/wire <command>): a few hundred slash commands would
@@ -191,6 +200,16 @@ def check_plugin(plugin: Path, expected_version: str | None = None,
         "scripts/grok_package.py",
         "scripts/codex_package.py",
         "scripts/lint_conventions.py",
+        "scripts/wire_gate.py",
+        "scripts/ticket_delivery.py",
+        "scripts/status_file.py",
+        "studio/wire_studio/runnable.py",
+        "studio/wire_studio/framework.py",
+        "studio/wire_studio/record.py",
+        "decks/sprint_review",
+        "decks/kickoff",
+        "decks/findings_playback",
+        "schemas",
         "conventions",
         "release-types",
         "README.md",
@@ -339,6 +358,16 @@ def check_plugin(plugin: Path, expected_version: str | None = None,
                 problems.append(f"commands/{path.name}: name {meta.get('name')!r} does not match the file name")
             if not meta.get("description"):
                 problems.append(f"commands/{path.name}: no description")
+
+    # Every script a shipped spec names must ship too (wire#481 step 0.1).
+    specs_dir = plugin / "specs"
+    if specs_dir.is_dir() and (plugin / "scripts").is_dir():
+        named: set[str] = set()
+        for spec in specs_dir.rglob("*.md"):
+            named.update(spec_scripts(spec.read_text(encoding="utf-8", errors="replace")))
+        for script in sorted(named):
+            if not (plugin / "scripts" / script).is_file():
+                problems.append(f"specs name scripts/{script}, which is not shipped")
 
     readme = plugin / "README.md"
     if readme.exists() and "experimental" not in readme.read_text(encoding="utf-8").lower():

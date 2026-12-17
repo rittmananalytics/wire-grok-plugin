@@ -1,4 +1,4 @@
-# Wire for Grok Bot (experimental, version 4.6.22)
+# Wire for Grok Bot (experimental, version 4.6.23)
 
 This is the Grok Bot target of the Wire Framework, built by
 `wire/scripts/build-packages.sh` from the same specifications as the Claude
@@ -59,6 +59,10 @@ where the lint script and conventions are found. The hook sets it from
 `CURSOR_PLUGIN_ROOT` or from the plugin directory when those are present.
 
 `WIRE_HOOK_LOG=<path>` appends one JSON line per hook call: time, event, tool, the files a write names, the lane label, the decision and its reason, and on a write the number of lint notes. It is the record that the hooks ran on a lane's own tool calls. An orchestrator can check it before it accepts a lane's work, rather than probing the hook afterwards. A failed write to the log never blocks a call.
+
+**Record keeping (wire#481).** The `/wire` skill writes each execution log row through `scripts/execution_log.py`: `/wire:<command>` in Command, a Result from the spec's closed list, the person who directed the work in `By` (matched to `.wire/engagement/team.yml`, never the bot), Session (`typed` or `orchestrator [<id>]`, with the persona) and measured Duration. Tokens and Cost stay `n/a`. `execution_log.py check <log> --base <ref>` reports rows edited since a commit. Usage telemetry is sent once per command with `runtime: grok`; `WIRE_TELEMETRY=false` turns it off, and `WIRE_TELEMETRY_ID` keeps one id on a bot whose machine is replaced.
+
+**Hook log.** Outside a lane the skill sets no `WIRE_HOOK_LOG`. For a lane, the orchestrator runs `grok_hooks.py lane-summary <log> <state file>` when it takes in the work, which writes one `Wire checks:` line into the lane's state file. Never commit `.wire/local/`, and never force-add it with `git add -f`: the raw log stays on the machine.
 
 Grok Build cloud agents do not run a loaded plugin's own `hooks.json` (wire#473). So in a lane the `/wire` skill runs the same checks itself through `scripts/grok_hooks.py`: `lane-start` before any other step, `check-write` before each write, `check-shell` before a shell command that writes (the command on standard input through a quoted heredoc), `check-spawn` before a sub-agent, and `lint` after writing a dbt, LookML, Cube, dbt Charts or Airflow file. Exit 2 is a refusal. Each call writes a `WIRE_HOOK_LOG` line with `"source": "command"`; a line from a host hook has `"source": "hook"`. `lane-start` records whether any hook line is in the log yet, so the log shows whether the host ran the hooks. The checks read the lane from the environment (`WIRE_LANE_BRIEF`, or `WIRE_LANE_LABEL` and `WIRE_LANE_OWNS`), so the orchestrator must set it; a brief only in the prompt makes `lane-start` exit 1. Where the host runs them, the hooks are a second layer. Do not add a `.cursor/hooks.json` to the client repository to make them run.
 

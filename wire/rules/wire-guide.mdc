@@ -56,3 +56,25 @@ skill the same way.
 - Connectors (Atlassian, Fathom, Notion and others) are optional. If a
   specification needs one that is not connected, follow its "if unavailable"
   path and tell the user which connector would help.
+
+## Rules for the record
+
+The release record is `status.md`, `execution_log.md` and `decisions.md` in
+the release folder. Other people and tools read it, so it must say what
+happened.
+
+- Never edit `status.md` or `execution_log.md` by hand. Commands update them,
+  through the `wire` skill: log rows only through `scripts/execution_log.py`,
+  `status.md` only at the steps the specification names.
+- After review feedback, re-run the generate command, or use `/wire-work` for
+  a ticket-sized change. Do not fix the artifact by hand and leave the record
+  saying it was reviewed.
+- If files an artifact owns changed after its validate, run validate again
+  before review.
+- Run `/wire-status-sync <release-folder>` after reviews, and after any work
+  done outside a command, so the summary and phase in `status.md` match.
+- Record rulings, approvals and decisions in `decisions.md` and `status.md`.
+  Never keep them only in the bot's memory or a chat: teammates and other
+  bots cannot see those.
+- The person who approves or rules is a person, by name. Never record the bot
+  as the approver or as the person who ran a command.

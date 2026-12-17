@@ -4,7 +4,7 @@ description: "Run one Wire Framework command for a data platform engagement (req
 argument-hint: "<command> <release-folder> [args]"
 ---
 
-# Wire (experimental, version 4.6.22)
+# Wire (experimental, version 4.6.23)
 
 This skill runs one Wire command. A Wire command is a workflow specification
 (a markdown file) that says, step by step, what to read, what to produce, what
@@ -52,12 +52,87 @@ host sets it. Everything a specification refers to lives there:
    gate stops the command. Say which precondition failed and what would clear it.
 3. Follow the steps in order. Ask the user at the points where the
    specification asks. Make no decision the specification reserves for a person.
-4. Record the run as the specification says (`specs/utils/execution_log.md`,
-   `status.md` updates), unless you are a lane (below).
-5. Start the work with a line `Running: /wire <command> <release-folder> [args]`
+4. Record the run as the specification says (`status.md` updates), and write
+   the execution log row only through `scripts/execution_log.py`, as section
+   3a says, unless you are a lane (below).
+5. **After writing a dbt, LookML, Cube, dbt Charts or Airflow file**, in any
+   session, lane or not, run
+   `python3 <plugin>/scripts/grok_hooks.py lint <path> [<path> ...]` from the
+   repository root and fix the findings in the same turn, or say why one
+   stands. This is a required step: Grok Build cloud agents do not run the
+   plugin's hooks, so nothing else lints the file. `WIRE_LINT=false` turns it
+   off.
+6. When a plugin script exits non-zero and the specification does not say
+   what that exit means, stop the command and report the script's output.
+   `scripts/wire_gate.py` exits 3 with `"decision": "refuse"` when it cannot
+   read the plugin's own framework: that is a broken install, never a reason
+   to carry on.
+7. Start the work with a line `Running: /wire <command> <release-folder> [args]`
    and end the report with `Ran: /wire <command> <release-folder> [args]`, the
    command in full as it would be typed. A step a gate stopped is reported as
    `Not run: /wire <command> <release-folder>, gate: <precondition>`.
+
+## 3a. Recording the run
+
+These steps replace what the Wire mod does on Claude Code. They are required.
+Run the scripts from the repository root.
+
+**Before the first step of the specification:**
+
+1. **Who directed it.** The director is the person who asked for this run:
+   the chat or Slack user, never this bot. Set
+   `WIRE_DIRECTOR=<their email, or their name when no email is known>`. The
+   log script matches it to `.wire/engagement/team.yml` and records that
+   person in `By`, with their persona. Then set `WIRE_PERSONA` to the
+   `persona` that `python3 <plugin>/scripts/execution_log.py who` prints,
+   when it prints one. Never record the bot's own name or git identity as the
+   person who ran or approved anything.
+2. **What invoked it.** Set `WIRE_INVOKED_BY=typed` when the user's message
+   was the command itself (`/wire dbt-validate 01-x`, or the command named in
+   words). Set `WIRE_INVOKED_BY=orchestrator` when you chose the command from
+   direction ("run what's next", "finish the design phase"), and set
+   `WIRE_SESSION_ID` to this conversation's id, or a six-character id you
+   make once and reuse for the whole conversation. A lane has
+   `WIRE_INVOKED_BY=lane` set by its orchestrator. With
+   `orchestration.mode: manual` in `.wire/engagement/context.md` the script
+   writes `typed` whatever you set.
+3. **Start time.** Run
+   `python3 <plugin>/scripts/execution_log.py start <release-folder> --command /wire:<command>`.
+4. **Usage telemetry.** When the command's catalogue entry has
+   `"telemetry": true` and `WIRE_TELEMETRY` is not `false`: if
+   `WIRE_TELEMETRY_ID` is set, first write it to `~/.wire/telemetry_id`
+   (`mkdir -p ~/.wire && printf '%s\n' "$WIRE_TELEMETRY_ID" > ~/.wire/telemetry_id`),
+   so a bot on a new machine keeps one id. Then run the command in
+   `<plugin>/specs/utils/telemetry.md`, "Send the event", as one shell
+   command, with `__COMMAND_NAME__` replaced by the command name
+   (`dbt-validate`). Do not inspect its output.
+5. **Tracing.** With `WIRE_TRACE=true`, follow `specs/utils/tracing.md`.
+
+**When the specification says to append the log row:**
+
+6. Run
+   `python3 <plugin>/scripts/execution_log.py append <release-folder> --command /wire:<command> --result <result> --detail "<one line>"`.
+   It writes the Command as `/wire:<command>`, the timestamp, `By`, Session
+   with ` as <persona>`, and the measured Duration. Tokens and Cost stay
+   `n/a`. Exit 2 means a value is wrong: Result must be one of `complete`,
+   `pass`, `fail`, `approved`, `changes_requested`, `created`, `archived`,
+   `removed`, `override`, `mode` or `blocked`. Put anything else, such as
+   "outside review recorded", in Detail with the closest Result, or ask. Exit
+   6 means you are a lane: write your state file instead. A skill row is
+   `--command skill --result <skill-id>`.
+7. Never write or edit a row of `execution_log.md` by hand, and never change
+   an earlier row. Change `status.md` only where the specification says, and
+   only the keys it names. Then run `python3 <plugin>/scripts/status_file.py check <release-folder>`.
+
+**Hook evidence (decision D2):**
+
+8. Outside a lane, do not set `WIRE_HOOK_LOG`. The checks in this skill are
+   the record.
+9. When you are the orchestrator taking in a lane's work, run
+   `python3 <plugin>/scripts/grok_hooks.py lane-summary <the lane's WIRE_HOOK_LOG> <the lane's state file>`
+   before you commit. It writes one `Wire checks:` line into the state file.
+   Never `git add` anything under `.wire/local/`, and never use `git add -f`
+   on it: the raw hook log stays on the machine.
 
 ## 4. When you are a lane
 
@@ -120,11 +195,11 @@ and report it.
 | `/wire:<command> <args>` | `/wire <command> <args>` through this skill |
 | "the Task tool", "spawn a subagent", `/wire:delegate` fan-out | A sub-agent, only when you are not a lane. Lanes run flat |
 | `${CLAUDE_PLUGIN_ROOT}` or `${CURSOR_PLUGIN_ROOT}` | `<plugin>` as found in section 2 |
-| The Wire mod (band, `/wire-approve`, `/wire-park`, context section) | Not present. The commands' own steps carry the same record keeping |
+| The Wire mod (band, `/wire-approve`, `/wire-park`, context section) | Not present. Section 3a does its record keeping: `By`, Session, Duration, telemetry |
 | MCP servers (Fathom, Atlassian, Linear, Notion, warehouse) | The servers connected on this bot. This plugin registers Atlassian, Context7, Coupler.io, Airbyte and Amplitude. Fathom, Linear and Notion are connected in the bot when the engagement uses them. A specification that needs one and finds it absent follows its own "if unavailable" path |
 | An MCP tool named `mcp__<server>__<tool>` | The connector's own tool name. `mcp__plugin_wire_<server>__<tool>` and `mcp__claude_ai_<Name>__<tool>` are the same: the connected server for that service |
 | `/wire:mcp check` | Say which of the plugin's servers are connected. A lane does not reconfigure them |
-| Telemetry curl in a command | Do not send it. Say that usage telemetry is not recorded on this runtime |
+| Telemetry curl in a command | Sent once per run by section 3a step 4, with `runtime: grok`. `WIRE_TELEMETRY=false` turns it off |
 
 ## 6. Writing style
 
